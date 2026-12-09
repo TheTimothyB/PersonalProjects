@@ -18,3 +18,4 @@ To add a tool: create `tools/<name>/` with a README covering setup and where it 
 | Tool | What it does | Status |
 | --- | --- | --- |
 | [gmail-mcp](tools/gmail-mcp/) | Read-only MCP server: Claude searches 3 Gmail accounts | Setting up |
+| [gateway](tools/gateway/) | One MCP endpoint in front of all my tools (Gmail, texts, future) | Planning notes only |
