@@ -1,0 +1,22 @@
+# Dependencies and build output (every tool)
+node_modules/
+dist/
+build/
+.venv/
+__pycache__/
+
+# Secrets: never commit. Tools keep credentials outside this repo (e.g. %APPDATA%\<tool>).
+.env
+.env.*
+!.env.example
+client_secret*.json
+tokens*.json
+credentials*.json
+*.pem
+*.key
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+*.log
