@@ -74,7 +74,7 @@ The address is set by `routes` in `wrangler.jsonc`. Changing it means updating t
 ## Build order
 
 1. **Hub:** login and a test tool. Done.
-2. **Gmail:** search, reading and an accounts page. Done. Once it has proved itself, retire [`gmail-mcp`](../gmail-mcp/) and its Desktop client in Google Cloud.
+2. **Gmail:** search, reading and an accounts page. Done.
 3. **Texts:** a webhook, a D1 database and a search tool, then an Android app.
 
 ## Texts on Android
