@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gateway",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // global_fetch_strictly_public is required by the OAuth library to fetch client metadata documents safely.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // The only address. Changing it means updating the Google redirect URI and reconnecting Claude.
+  "routes": [{ "pattern": "hub.turtletaps.com", "custom_domain": true }],
+  "workers_dev": false,
+  // Tokens are tied to the hub's exact address, so don't serve it on extra preview addresses.
+  "preview_urls": false,
+  // OAUTH_KV: logins, with tokens only as hashes. HUB_KV: connected accounts, encrypted.
+  // No ids here: the first deploy creates them.
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }, { "binding": "HUB_KV" }],
+  // Secrets, set with `wrangler secret put`, never in this public repo:
+  //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, OWNER_EMAIL
+  "observability": { "enabled": true }
+}

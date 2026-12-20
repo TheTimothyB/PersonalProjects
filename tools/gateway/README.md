@@ -1,39 +1,81 @@
 # gateway
 
-**Status: planning only, no code yet.** These are the design notes to pick up from.
+A personal MCP hub: one URL and one login in front of all my tools. Claude (desktop, claude.ai, phone, Claude Code) connects to it once as a custom connector, and every module added later shows up there.
 
-A personal MCP gateway: one endpoint (one URL, one login) in front of many small MCP servers. Claude Code, Claude desktop, claude.ai and the Claude phone app all connect to the gateway, and it routes each tool call to the right server. This is the same idea as a work proxy that hosts many MCP connections for many clients, scaled down to one user.
+**Status:** live at `https://hub.turtletaps.com` and connected to Claude, with several Gmail accounts behind one login. Texts are next.
 
 ```
-Claude (Code / desktop / claude.ai / phone)
+Claude (desktop / claude.ai / phone / Code)
               |  one URL, one login (OAuth)
               v
-      +------------------+
-      |     gateway      |  auth, tool-name prefixes, call logging
-      +------------------+
-        |         |          |
-   gmail-mcp    texts     future tools
-  (N accounts)  (own app)  (one folder each)
+   gateway (one Cloudflare Worker)
+   sign-in, tool-name prefixes, call logging
+        |          |            |
+       hub       gmail        texts ...
+     (built)    (built)      (planned)
 ```
 
-## Goals
+## How it works
 
-1. Several Gmail accounts. Already built as [`tools/gmail-mcp`](../gmail-mcp/) (stdio, read-only).
-2. Browse and search my Android texts, through an app I build.
-3. Flexible: adding a tool later means writing one small server and adding one line to the gateway.
+- **Login:** Claude opens the hub's consent page, then Google sign-in. Only the account in `OWNER_EMAIL` gets through, and that is checked again on every request.
+- **Who can connect:** only Claude's own callback addresses, or an app on this computer (Claude Code). Anything else is refused.
+- **Logging:** tool name, success and duration for each call. Never arguments or results, which can hold private data.
+- **Gmail accounts:** added and removed at `https://hub.turtletaps.com/accounts`, after signing in as the owner. Access is read-only (`gmail.readonly`). Addresses and tokens are stored encrypted, with a key derived from `GOOGLE_CLIENT_SECRET`, so replacing that secret means adding the accounts again.
+- **Stateless:** every request stands alone, so there are no sessions to lose.
 
-## Design rules
+## Gmail tools
 
-- **Each capability is its own small MCP server.** The gateway only mounts them, under a prefix (`gmail_search`, `texts_search`, ...).
-- **Pick the account by argument** (`account` plus a `list_accounts` tool), not with a tool set per account, so the tool list stays small. gmail-mcp already works this way.
-- **The texts app owns the data.** Ingest, database and REST API come first. The MCP server is a thin wrapper over that API, not the app itself.
-- **Read-only first.** Any sending is draft-only to start. Email and text content is untrusted and can carry prompt injection.
-- **The gateway logs every tool call.**
+| Tool | What it does |
+| --- | --- |
+| `gmail_list_accounts` | The connected accounts |
+| `gmail_search` | Gmail search across all accounts or one, merged newest first |
+| `gmail_get_message` | One email as text, up to 20,000 characters, with attachment names |
+| `gmail_get_thread` | The newest 20 messages of a conversation, up to 5,000 characters each |
 
-## Stack (decide at build time)
+## Free plan limits
 
-- **TypeScript with `@modelcontextprotocol/sdk`.** gmail-mcp already uses it, so the gateway can import its tools directly or spawn it over stdio and proxy it.
-- **Alternative: Python with FastMCP.** It has built-in `mount(server, prefix=...)` composition and remote-server proxying. That means less gateway code, but a second language in the repo.
+Per call, Cloudflare's free plan allows 50 outgoing requests and about 10 ms of processing. So Gmail messages are fetched in one batch request per account, and email bodies are cut to a limit. Keep both in mind when adding a module.
+
+## Adding a module
+
+1. Write `src/modules/<name>.ts` exporting a `HubModule` (copy `hub.ts`).
+2. Add it to the list in `src/modules/index.ts`.
+
+Its tools appear as `<name>_<tool>`. Rules:
+
+- Pick an account by argument plus a `list_accounts` tool, not with a tool set per account, so the tool list stays short.
+- Read-only first. Anything that sends starts as draft-only.
+- Email and text content is untrusted and can carry prompt injection. Say so in the tool's output.
+- Don't add what Claude already has a good connector for.
+
+## Develop
+
+```
+npm install
+npm run typecheck
+npm test          # runs the real Worker against a fake Google; ends with ALL PASSED
+```
+
+## Deploy
+
+1. `npx wrangler login`
+2. `npm run deploy`. The first run creates the KV storage. Until the secrets below are set, nobody can sign in.
+3. In Google Cloud, create an OAuth client of type **Web application** with the redirect URI `https://hub.turtletaps.com/callback`.
+4. Set the secrets. Each command prompts for the value:
+   ```
+   npx wrangler secret put GOOGLE_CLIENT_ID
+   npx wrangler secret put GOOGLE_CLIENT_SECRET
+   npx wrangler secret put OWNER_EMAIL
+   ```
+5. In Claude, add a custom connector with the URL `https://hub.turtletaps.com/mcp`, then ask it to call `hub_status`.
+
+The address is set by `routes` in `wrangler.jsonc`. Changing it means updating the redirect URI and reconnecting.
+
+## Build order
+
+1. **Hub:** login and a test tool. Done.
+2. **Gmail:** search, reading and an accounts page. Done. Once it has proved itself, retire [`gmail-mcp`](../gmail-mcp/) and its Desktop client in Google Cloud.
+3. **Texts:** a webhook, a D1 database and a search tool, then an Android app.
 
 ## Texts on Android
 
@@ -46,41 +88,3 @@ Claude (Code / desktop / claude.ai / phone)
   - keeps a retry queue for when the phone is offline,
   - posts to the server with a token.
 - **Known gap:** RCS messages I *send* never appear in notifications. Decide later whether periodic exports are enough.
-
-## Hosting (long term)
-
-A small VPS (Hetzner, DigitalOcean or similar) running Docker Compose:
-
-```
-caddy       HTTPS on my domain (free certificates)
-gateway     the one MCP URL, OAuth in front
-texts-api   receives messages from the phone, serves the app
-postgres    texts, contacts, tool-call logs
-backups     nightly copy to cheap object storage
-```
-
-- **Secrets:** in `.env` on the server, never in this public repo.
-- **Monitoring:** a free uptime monitor (Healthchecks.io or Uptime Kuma). It should also alert when the phone stops sending messages.
-- **Claude connection:** once the gateway is remote with OAuth, add it as a custom connector in claude.ai so the phone app can use it.
-- **Cheaper option:** a home PC behind Tailscale Funnel or Cloudflare Tunnel. It costs nothing, but it's down whenever that PC is off.
-
-## Estimated cost
-
-| Item | Cost |
-| --- | --- |
-| VPS (2 vCPU / 4 GB) | ~$4-7/mo |
-| Domain | ~$10-15/yr |
-| Backup storage | < $1/mo |
-| Gmail API, Caddy, Postgres, SDKs, monitoring | $0 |
-| Claude custom connectors | included in the paid Claude plan |
-| **Total** | **~$6-9/mo** |
-
-The servers add no AI usage cost unless the gateway itself starts calling an LLM, for example to summarize texts.
-
-## Build order
-
-1. **Local:** build the gateway, mount gmail-mcp, and test it in Claude Code.
-2. **Texts:** Postgres, a webhook endpoint, the SMS gateway app, and the backfill import, then a texts MCP server over the API.
-3. **Remote:** VPS, Caddy, OAuth, then add the claude.ai custom connector.
-4. **Own Android app** for RCS, plus a web UI for browsing texts.
-5. **New tools** as they come up: one folder and one mount line each.

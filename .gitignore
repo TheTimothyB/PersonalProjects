@@ -3,6 +3,7 @@ node_modules/
 dist/
 build/
 .venv/
+.wrangler/
 __pycache__/
 
 # Secrets: never commit. Tools keep credentials outside this repo (e.g. %APPDATA%\<tool>).
@@ -10,6 +11,8 @@ __pycache__/
 .env.*
 !.env.example
 client_secret*.json
+.dev.vars
+.dev.vars.*
 tokens*.json
 credentials*.json
 *.pem
